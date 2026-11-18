@@ -10,6 +10,7 @@
 
 ## 索引
 
+- [v0.56.1](CHANGELOG/v0.56.1.md) — 2026-11-18 — 🎭 把「正文即发送」这条框架事实以常量 `OP_PROMPT` 注入回提示词，恢复 `inject_output_protocol` 节点
 - [v0.56.0](CHANGELOG/v0.56.0.md) — 2026-11-17 — 🧱 删掉输出协议资产与它的注入节点，`prompts` 只剩人设；`SOUL.md` 整篇重写，只写角色不写渠道（破坏性）
 - [v0.55.0](CHANGELOG/v0.55.0.md) — 2026-11-15 — 🧱 图的进出口收成 `state["input"]` / `state["output"]`，`main.py` 不再拼 `HumanMessage`、也不再从 `messages` 末条猜回复（破坏性）
 - [v0.54.1](CHANGELOG/v0.54.1.md) — 2026-11-15 — 📝 人设与输出协议按真人闲聊语料实测收紧：话尾改偶尔用、一轮通常两条、新增长度与收尾约束

@@ -1,0 +1,4 @@
+name = "human_injector"
+entry_class = "main.HumanInjector"
+description = "把登记的内容渲染成一条 human 消息，常驻上下文直到主动 undo"
+dependences = []

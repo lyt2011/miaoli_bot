@@ -10,6 +10,7 @@
 
 ## 索引
 
+- [v0.58.0](CHANGELOG/v0.58.0.md) — 2026-11-24 — 💉 新增 `human_injector` 子插件：常驻注入的上下文片段渲染成一条 `HumanMessage`，固定 id 每轮替换，undo 才消失
 - [v0.57.0](CHANGELOG/v0.57.0.md) — 2026-11-24 — 🌐 图内带上消息来源平台：`GraphState.platform` + `HumanMessage.additional_kwargs`，正文与缓存不受影响
 - [v0.56.1](CHANGELOG/v0.56.1.md) — 2026-11-18 — 🎭 把「正文即发送」这条框架事实以常量 `OP_PROMPT` 注入回提示词，恢复 `inject_output_protocol` 节点
 - [v0.56.0](CHANGELOG/v0.56.0.md) — 2026-11-17 — 🧱 删掉输出协议资产与它的注入节点，`prompts` 只剩人设；`SOUL.md` 整篇重写，只写角色不写渠道（破坏性）

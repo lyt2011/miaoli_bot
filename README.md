@@ -63,6 +63,7 @@ miaoli_bot.core.GraphPipeline.ainvoke({"input": to_content()}, thread_id=<消息
         ▼
    ON_BEFORE_REQUEST ── compact_if_need（base_nodes，HIGH：过门槛才压，Overwrite 拼回区间外原文）
         │               time_inject（time_injector，MEDIUM：按 interval 往 messages 末尾追加一条 <time-inject>）
+        │               injections_reader（human_injector，MEDIUM：注入表 → 一条 <name>…</name> 拼成的 HumanMessage 追加末尾）
         │               build_prompt（prompt_builder，NORMAL：prompts 各段 → messages[0]）
         │               pick_tools（tool_permission_manager，priority=LOW：按 allowed 摘工具）
         ▼
@@ -146,7 +147,7 @@ miaoli_bot/
 │   ├── graph_state.py             #   GraphState（messages·platform 进 checkpoint / prompts·input·output 走不落盘通道）
 │   ├── graph_runtime_context.py   #   GraphRuntimeContext（tool_surface 必填，client / custom_* 可选）
 │   └── config/                    #   PluginConfig / LLMConfig / TickConfig / GraphConfig / Provider / LLM / ThinkingEffort / CheckpointerConfig / SubPluginConfig / ChannelConfig
-├── plugins/                       # 14 个内置子插件（加载目录由 sub_plugin.load_from 指定）
+├── plugins/                       # 15 个内置子插件（加载目录由 sub_plugin.load_from 指定）
 ├── protocols/                     # 抽象基类集中层（子插件依赖这里，不依赖具体实现）
 │   ├── plugin.py                  #   PluginProtocol（on_load / on_close）
 │   ├── node_action.py             #   BaseNodeAction（Continue / Goto / Abort 的共同基类）
@@ -170,7 +171,7 @@ miaoli_bot/
 5. `ON_AGENT_START` 的 `inject_mcp_tools`（`mcp_adapter`，`priority=MEDIUM`）把外部 MCP server 的工具追加进本轮 `tool_surface`（同名工具直接顶替并打 warning），随后 `default_routing` 的 `on_agent_start` 跳 `ON_TURN_START`。
 6. `ON_TURN_START` 先跑 `inject_soul`（`miaoli_bot_adapter` 子插件，`priority=MEDIUM`）写人格、`inject_output_protocol`（同插件、同档位）写 `output-protocol` 段（内容取自 `consts/op_prompt.py` 的 `OP_PROMPT` 常量，不读盘），`recognize_intent`（`intent_recognition`，`priority=NORMAL`）按配置的 workflow 匹配末条消息、命中就往 `messages` 追加一条 `<intent-recognition>` 的 `HumanMessage`（**不碰 `prompts`**，系统提示词每轮完全一致），再由 `build_client`（`priority=NORMAL`）调 `base_llm.api.build_client()` 建客户端写进 `runtime.context["client"]`（每轮现建，工具到 `ON_REQUEST` 才绑），最后 `default_routing` 的 `on_turn_start` 跳 `ON_BEFORE_REQUEST`。
 7. `ON_BEFORE_REQUEST` 打头的是 **`compact_if_need`（`base_nodes` 子插件，`priority=HIGH`，排在所有其它处理器之前）**：它用 `sum(estimate_message_tokens(message) for message in messages)` 估当前历史 token 数，小于 `context_window - max_tokens` 就返回 `None` 直接放行（不发任何请求）；过了门槛则调 `get_compaction_range(messages)` 求出一段闭区间 `[p_start, p_end]`，把这一段交给 `base_compact` 的 `compact_now()` 压成一条摘要，再用 `Overwrite([*messages[:p_start], HumanMessage(摘要), *剪枝后的区间正文, *messages[p_end + 1:]])` 整体替换历史（`Overwrite` 是 langgraph 官方的「绕过 reducer 直接写入」包装，`merge_into_updates` 折叠多个处理器的产出时保留它、`merge_into_state` 构建视图时消费它，因此「整体替换」与其它处理器的「追加 / 定向删除」可以任意顺序组合）。区间右端停在**最后一段连续 `HumanMessage` 的起点之前**，中间的分隔点既不落在 `ToolMessage` 上也不回退掉带 `tool_calls` 的 `AIMessage`，左端从最后一个 `SystemMessage` 之后起算 —— 所以系统提示词、当前这一轮的用户原话、以及任何半个工具轮都不会被送进压缩器。
-8. 压缩之后 `ON_BEFORE_REQUEST` 批次接着跑（按 priority 降序）`time_inject`（`priority=MEDIUM`，`time_injector` 子插件）按 `interval` 节流追加时间戳，再跑 `build_prompt`（`priority=NORMAL`，`prompt_builder` 子插件）把 `prompts` 的各段拼成系统提示并用 `Overwrite` 放到 `messages[0]`，再跑 `pick_tools`（`priority=LOW`）按 `config.yaml` 的 `permissions` 表（每项 `name` + `allowed`）把未放行的工具从 `runtime.context["tool_surface"]` 里摘掉（未声明的工具默认拒绝并打 warning）；随后 `ON_REQUEST` 先跑 `fix_pending_tool_call` / `fix_orphan_tool_message`（两者 `priority=MEDIUM`，只在上一轮异常中断留下坏形状时才有产出，历史本就合法时直接返回 `None`、不写任何增量），最后由 `call_llm`（`priority=NORMAL`）把 `state["messages"]`（首条已是 `build_prompt` 放好的 `SystemMessage`）交给模型，返回的 `AIMessage` 追加进 `messages`。
+8. 压缩之后 `ON_BEFORE_REQUEST` 批次接着跑（按 priority 降序）`time_inject`（`priority=MEDIUM`，`time_injector` 子插件）按 `interval` 节流追加时间戳，`injections_reader`（`priority=MEDIUM`，`human_injector` 子插件）按固定 id 摘掉上一轮那条、把注入表渲染成一条 `HumanMessage` 替换到 `messages` 末尾，再跑 `build_prompt`（`priority=NORMAL`，`prompt_builder` 子插件）把 `prompts` 的各段拼成系统提示并用 `Overwrite` 放到 `messages[0]`，再跑 `pick_tools`（`priority=LOW`）按 `config.yaml` 的 `permissions` 表（每项 `name` + `allowed`）把未放行的工具从 `runtime.context["tool_surface"]` 里摘掉（未声明的工具默认拒绝并打 warning）；随后 `ON_REQUEST` 先跑 `fix_pending_tool_call` / `fix_orphan_tool_message`（两者 `priority=MEDIUM`，只在上一轮异常中断留下坏形状时才有产出，历史本就合法时直接返回 `None`、不写任何增量），最后由 `call_llm`（`priority=NORMAL`）把 `state["messages"]`（首条已是 `build_prompt` 放好的 `SystemMessage`）交给模型，返回的 `AIMessage` 追加进 `messages`。
 9. `ON_AFTER_REQUEST` 由 `default_routing` 的 `on_after_request` 节点分流（它注册在最低优先级 `MINIMUM`，因此任何插件都能抢在它之前改道）：末条消息带 `tool_calls` → 跳 `ON_TOOL_CALLING`，由 `invoke_tools`（`base_nodes`，`ToolNode`）执行工具、`ToolMessage` 追加进 `messages`，然后跳回 `ON_TURN_START` 重走一轮（重跑 `build_client` / `pick_tools` / `call_llm`）；无 `tool_calls` → 跳 `ON_TURN_END`，再经 `on_turn_end` 跳 `ON_AGENT_END`。
 10. `ON_AGENT_END` 先跑 `output_checker`（`base_nodes`，`priority=LOWEST`）校验 `messages[-1]` 是 `AIMessage`，否则 `Abort`（空列表 / `ToolMessage` / `HumanMessage` / 未知类型四种理由）；再跑 `messages_to_output`（`miaoli_bot_adapter`，`priority=TRIVIAL`，排在 `LOWEST` 之后、`MINIMUM` 之前）把 `messages[-1].content` 写进 `state["output"]`，末条不是 `AIMessage` 或带 `tool_calls` 时返回 `Abort` 而非写值；最后 `on_agent_end` 返回 `Goto(END)` 收尾（`END` 被 langgraph 过滤，于是没有下一跳）。
 11. 回发侧已经接到协议层：跑图返回带 `output` 的 state 时，`main.py` 调 `channel.reply(message.platform, message.thread_id, state["output"])` —— 主包不碰 QQ，怎么发、要不要按空行切，都是渠道自己的事。
@@ -178,7 +179,7 @@ miaoli_bot/
 
 ## 内置子插件
 
-主包只保留图管线本体、checkpointer 适配层、`HandlerRegistry` / `ToolRegistry` / `ChannelRegistry` 三个注册器、`core.Loader` 子插件加载框架，业务能力由子插件提供。以下 14 个内置子插件位于本仓库的 `plugins/` 目录，`metadata.toml` 与配置模板 `config.example.yaml` 随仓库提交（`base_compact` / `base_llm` / `base_nodes` / `prompt_builder` / `pending_tool_fixer` 不读配置，故无模板）；各部署环境的真实 `config.yaml` 一律 gitignore（含根目录），部署时从模板复制一份再改。
+主包只保留图管线本体、checkpointer 适配层、`HandlerRegistry` / `ToolRegistry` / `ChannelRegistry` 三个注册器、`core.Loader` 子插件加载框架，业务能力由子插件提供。以下 15 个内置子插件位于本仓库的 `plugins/` 目录，`metadata.toml` 与配置模板 `config.example.yaml` 随仓库提交（`base_compact` / `base_llm` / `base_nodes` / `human_injector` / `prompt_builder` / `pending_tool_fixer` 不读配置，故无模板）；各部署环境的真实 `config.yaml` 一律 gitignore（含根目录），部署时从模板复制一份再改。
 
 > QQ 侧不在本目录 —— `miaoli_qq_channel` 是与 `miaoli_bot` **同级**的独立仓库（`plugins/miaoli_qq_channel/`），自己带两个子插件：`account_injector`（`inject_account` 挂 `on_agent_start`，把账号信息写进提示词）与 `qq_platform_tools`（6 个 QQ 平台工具：发消息 / 下载文件 / 查消息 / 撤回消息 / 戳一戳 / 语音转写）。主包不认识 QQ，只通过 `BaseChannel` 与它对接。
 
@@ -188,6 +189,7 @@ miaoli_bot/
 | `base_llm` | 模型接入层，**库里没有节点**：`build_client(provider_name, model_name)` 把根配置里的 provider / model 名字翻成 `ChatOpenAI` / `ChatDeepSeek` / `ChatAnthropic`（选择表 `CLIENT_MAPPING` 在 `consts/`，三个 not-found 异常也归它）；`call_llm(messages, client, *, max_retry=0)` 返回 `(尝试次数, 途中全部异常, 最终回复)`，失败抛 `MaxRetryLimitError`（继承主包的 `BaseBotError`，带 `exceptions` 与 `times`）。`max_retry` 是**总尝试次数上限**，所以 `0` 与 `1` 都只调 1 次；`is_retriable` 目前恒 `False`，任何异常第一次就抛，重试循环是空转的桩 —— 接线时要排除 `400` 类，只对超时 / 限流 / `5xx` 重试。**目前零调用点**：`base_nodes` 的 `call_llm` 节点与 `base_compact` 都还是直接 `client.ainvoke`。自带 `README.md` |
 | `base_nodes` | 基础节点 保证图运作正常：`build_client`（`on_turn_start`，`NORMAL`）/ `compact_if_need`（`on_before_request`，`HIGH`）/ `call_llm`（`on_request`，`NORMAL`）/ `invoke_tools`（`on_tool_calling`，`NORMAL`）/ `output_checker`（`on_agent_end`，`LOWEST`）。`compact_if_need` 读模型真实 `context_window` / `max_tokens` 判门槛，过门槛才把 `get_compaction_range` 求出的区间交给 `base_compact` 的 `compact_now` 压缩并用 `Overwrite` 拼回；区间外的系统提示词、当前用户原话、工具组原样保留。自带 `README.md` |
 | `default_routing` | 默认跳转（edgeless 拓扑的顺序来源）：**一个事件一个节点文件**，8 个节点各返回一条 `Goto`，把拓扑的默认顺序在插件层声明；`on_after_request` 按 `is_tool_calling(messages)` 分流工具循环与收尾。8 个节点全注册在 `MINIMUM`，可被任何子插件抢跑 |
+| `human_injector` | 注入 human 消息、且**不自动清理**：`inject_human(name, content)` 往共享容器的 `Dict[name, content]` 登记一条并返回 undo（由注入方自己收集，`on_close` 里统一撤）；`injections_reader` 挂 `on_before_request`（`MEDIUM`，排在 `compact_if_need` 之后），每轮先按固定 id `injected-human` 摘掉上一轮那条，再把整张表渲染成 `<name>` 段拼成一条 `HumanMessage`、用 `Overwrite` 追加到 `messages` 末尾。**不排序**（顺序即字典插入序）；系统提示词侧仍走 `prompts`，两边互不相干。空表时也返回 `Overwrite` 把旧注入摘掉。自带 `README.md` |
 | `intent_recognition` | 识别用户意图，据此注入本轮的提示内容：`recognize_intent` 挂 `on_turn_start`（`NORMAL`，比 `prompt_builder` 的 `on_before_request` 早一个阶段），按配置的 `workflows` 逐条匹配末条 AI / Human 消息的正文 —— 一个 workflow 的多条 rule 是**「与」关系**（`all()`），全部命中才把该 workflow 的文件内容以 `<name>` 标签拼成一条 `<intent-recognition>` 的 `HumanMessage` **追加进 `messages`**；四种命中方式以 `mode` 为判别字段组成判别式联合：`single_keyword`（单关键字子串）/ `any_keywords`（任意一个命中）/ `min_keywords`（至少命中 `count` 个）/ `regex`（`re.search`）。多模态正文由 `content_to_text` 只收 `text` 块与裸字符串，图片块等跳过（避免 base64 进匹配文本）。`enable` 默认 `false`。自带 `README.md` |
 | `mcp_adapter` | MCP 适配 —— 接入 MCP server 并把其工具追加进本轮工具表：`inject_mcp_tools` 挂 `on_agent_start`（`MEDIUM`），用 `MultiServerMCPClient` 拉取工具后 `add` 进 `runtime.context["tool_surface"]`；必须排在 `pick_tools`（`ON_BEFORE_REQUEST`）之前，否则 MCP 工具会绕过权限过滤。支持 `stdio` / `streamable_http` 两种传输，`tool_prefix` 可给工具名加服务器名前缀，每个 server 可选 `reusable`（工具列表稳定则首次拉取后进缓存，由 `MCPClientRegistry` 管理）。自带 `README.md`。**未完成**：只做追加不做下架 |
 | `miaoli_bot_adapter` | 内部数据适配 + 提示词资产：`on_load` 把原生配置 / `PluginConfig` / `workspace` 写进共享容器；`inject_soul` 挂 `on_turn_start`（`MEDIUM`）用自己目录下的 `data/SOUL.md` 写出 `prompts` 的 `soul` 段，`inject_output_protocol`（同插件、同档位）写出 `output-protocol` 段（内容是 `consts/op_prompt.py` 的 `OP_PROMPT` 常量）；`enable: false` 时两个节点都不注册。自带 `config.example.yaml` 与 `README.md` |
@@ -297,6 +299,7 @@ cd <插件父目录>          # plugins/
 
 **已知短板**
 
+- **注入内容不做 XML 转义**：`human_injector` 直接用 `<name>` 包住 `content`，内容里带 `<` 或 `&` 会破坏段边界；目前靠注入方自己保证内容干净。
 - **`recognize_intent` 仍按位置取本轮输入**：平台信息现在已经能拿到（`state["platform"]`，或消息上的 `additional_kwargs["platform"]`），但本轮输入本身没有独立字段，`recognize_intent` 依旧按「`messages[-1]` 是 AI / Human 消息」这个位置假设取本轮输入
 - **通道侧还没交多模态**：`miaoli_qq_channel` 的 `to_content()` 只是把事件逐段渲染成 markdown 文本（`[图片 名 大小](url)` / `[@ id]` / `[回复 id]` …），图片以 NapCat 的 `url` 留在文本里而不是 base64 内容块，模型得自己调工具去取；要真正内联得先把图片转成 base64 内容块。主包这边已经通了（块列表原样进 `HumanMessage`，只带图片块的消息不会被当成空消息丢掉）
 - **重试入口还没接进调用点**：`base_llm` 的 `call_llm` 已经能返回「第几次尝试 + 途中全部异常 + 最终回复」，但 `plugins/base_nodes/nodes/call_llm.py` 与 `plugins/base_compact/core/compact_now.py` 两处仍是直接 `client.ainvoke`，而且 `is_retriable` 恒 `False`，所以现在既不会重试、也没有 `max_retry` 配置可调

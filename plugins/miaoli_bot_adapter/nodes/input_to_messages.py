@@ -11,10 +11,11 @@ async def input_to_messages(state: GraphState, runtime: Runtime[GraphRuntimeCont
 	
 	"""把固定入口 input 搬成一条 HumanMessage 追加进 messages"""
 	
-	content = state.get("input")
+	content		= state.get("input")
+	platform	= state.get("platform", "")
 	
 	# 没有输入就不动 messages
 	if not content:
 		return None
 	
-	return {"messages": [HumanMessage(content)]}
+	return {"messages": [HumanMessage(content, additional_kwargs={"platform": platform})]}

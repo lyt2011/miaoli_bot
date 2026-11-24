@@ -291,6 +291,7 @@ class MiaoLiBot(NcatBotPlugin):
 		state = await safe_run_graph(
 			{
 				"input": content,
+				"platform": message.platform,
 			},
 			{
 				"tool_surface": SHARE_STORE.recall(TOOL_REGISTRY).to_surface(),

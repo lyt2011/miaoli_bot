@@ -8,11 +8,10 @@ from typing	import Annotated, Dict, List, TypedDict, Union
 
 class GraphState(TypedDict):
 	
-	# 服务于 langgraph
 	messages: Annotated[list, add_messages]
 	prompts	: Annotated[Dict[str, str], UntrackedSectionPatch]
 	
-	# 可替换的输入输出
+	platform: str
 	input	: Annotated[Union[str, List[dict]], UntrackedValue]
 	output	: Annotated[Union[str, List[dict]], UntrackedValue]
 	

@@ -10,6 +10,7 @@
 
 ## 索引
 
+- [v0.59.0](CHANGELOG/v0.59.0.md) — 2026-11-25 — 🧵 `thread_id` 读取收口成 `api.get_thread_id()`，`human_injector` 注入表按会话分层（`inject_human` 增 `thread_id` 参数，破坏性）
 - [v0.58.0](CHANGELOG/v0.58.0.md) — 2026-11-24 — 💉 新增 `human_injector` 子插件：常驻注入的上下文片段渲染成一条 `HumanMessage`，固定 id 每轮替换，undo 才消失
 - [v0.57.0](CHANGELOG/v0.57.0.md) — 2026-11-24 — 🌐 图内带上消息来源平台：`GraphState.platform` + `HumanMessage.additional_kwargs`，正文与缓存不受影响
 - [v0.56.1](CHANGELOG/v0.56.1.md) — 2026-11-18 — 🎭 把「正文即发送」这条框架事实以常量 `OP_PROMPT` 注入回提示词，恢复 `inject_output_protocol` 节点

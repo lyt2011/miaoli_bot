@@ -1,9 +1,8 @@
 from langchain_core.messages	import HumanMessage
 
 from langgraph.runtime	import Runtime
-from langgraph.config	import get_config
 
-from miaoli_bot.api		import store_recall
+from miaoli_bot.api		import get_thread_id, store_recall
 from miaoli_bot.models	import GraphRuntimeContext, GraphState
 
 from ..utils	import build_time_prompt
@@ -20,7 +19,7 @@ async def time_inject(state: GraphState, runtime: Runtime[GraphRuntimeContext]) 
 	config	= store_recall(PLUGIN_CONFIG)
 	mapping	= store_recall(LAST_INJECTED_AT)
 	
-	tid		= get_config()["configurable"]["thread_id"]
+	tid		= get_thread_id()
 	now		= datetime.now()
 	last_at	= mapping.get(tid)
 	

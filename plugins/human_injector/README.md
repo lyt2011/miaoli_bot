@@ -9,12 +9,12 @@
 ```python
 from human_injector.api	import inject_human
 
-undo = inject_human("account", "群号：1046279455，我是群里的「杂鱼」")
+undo = inject_human("account", "群号：1046279455，我是群里的「杂鱼」", thread_id)
 ...
 undo()  # 不调用就一直生效
 ```
 
-`name` 是标签名，`content` 是内容。两者都相同才删除：同一个 `name` 被后注入的覆盖后，先注入那次的 `undo` 自动失效（按值判等，覆盖即替换，没有栈）。
+`name` 是标签名，`content` 是内容，`thread_id` 是会话键：同一个 `name` 在不同会话下是两条独立记录，各自渲染、各自撤销，别的会话看不到。两者都相同才删除：同一个 `name` 被后注入的覆盖后，先注入那次的 `undo` 自动失效（按值判等，覆盖即替换，没有栈）。
 
 ## 渲染
 
@@ -39,7 +39,7 @@ undo()  # 不调用就一直生效
 
 ## 生命周期
 
-- 插件 `on_load` 在共享容器里建 `Dict[name, content]`，并把节点注册到 `ON_BEFORE_REQUEST`；`on_close` 两样都撤销。
+- 插件 `on_load` 在共享容器里建 `defaultdict(dict)`（`Dict[thread_id, Dict[name, content]]`，按会话分层），并把节点注册到 `ON_BEFORE_REQUEST`；`on_close` 两样都撤销。
 - 注入条目是**常驻**的：不 `undo` 就一直渲染。谁注入谁负责撤销 —— 插件级注入收进自己的 `undo_list`，临时注入自己持有 undo、用完调用。
 - 表为空时也返回 `Overwrite`，把上一轮那条摘掉；`messages` 为空则直接跳过（`input_to_messages` 每轮都会先放一条，实际不会空）。
 

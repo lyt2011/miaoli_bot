@@ -4,9 +4,8 @@ from langchain_core.messages	import HumanMessage
 
 from langgraph.runtime	import Runtime
 from langgraph.types	import Overwrite
-from langgraph.config	import get_config
 
-from miaoli_bot.api		import get_model_info
+from miaoli_bot.api		import get_model_info, get_thread_id
 from miaoli_bot.models	import GraphRuntimeContext, GraphState
 
 from ..utils	import get_compaction_range
@@ -23,7 +22,7 @@ async def compact_if_need(state: GraphState, runtime: Runtime[GraphRuntimeContex
 	
 	client		= runtime.context["client"]
 	messages	= state["messages"]
-	tid			= get_config()["configurable"]["thread_id"]
+	tid			= get_thread_id()
 	model		= get_model_info()
 	
 	# 对当前上下文立即求 tokens 数量 对于当前 token 小于 (上下文 - 最大输出) 保留值则不压缩

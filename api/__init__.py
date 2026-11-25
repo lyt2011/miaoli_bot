@@ -13,7 +13,8 @@ from .store_ops	import (
 	store_set,
 	store_contains,
 )
-from .sync_ops	import get_invoke_lock, wait_main_ready, please_run_graph
+from .sync_ops		import get_invoke_lock, wait_main_ready, please_run_graph
+from .langgraph_ops	import get_thread_id
 
 
 __all__ = [
@@ -24,6 +25,9 @@ __all__ = [
 	# llm_ops
 	"get_model_info",
 	"get_provider_info",
+
+	# langgraph_ops
+	"get_thread_id",
 
 	# sync_ops
 	"get_invoke_lock",

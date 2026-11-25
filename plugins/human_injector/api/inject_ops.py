@@ -5,17 +5,21 @@ from ..consts	import INJECTIONS
 from typing	import Callable
 
 
-def inject_human(name: str, content: str) -> Callable[[], None]:
+def inject_human(name: str, content: str, thread_id: str) -> Callable[[], None]:
 	
 	"""注入 human 信息"""
+	
+	# 懒得过度防御随便写个断言
+	assert isinstance(content, str)
+	assert isinstance(thread_id, str)
 	
 	injections = store_recall(INJECTIONS)
 	
 	# name & content 完全一样才删除
 	def undo() -> None:
-		if injections.get(name) == content:
-			del injections[name]
+		if injections[thread_id].get(name) == content:
+			del injections[thread_id][name]
 	
-	injections[name] = content
+	injections[thread_id][name] = content
 	
 	return undo

@@ -1,7 +1,6 @@
 from langgraph.runtime	import Runtime
-from langgraph.config	import get_config
 
-from miaoli_bot.api		import store_recall
+from miaoli_bot.api		import get_thread_id, store_recall
 from miaoli_bot.models	import GraphRuntimeContext, GraphState
 
 from ..utils	import is_allowed
@@ -18,7 +17,7 @@ async def pick_tools(state: GraphState, runtime: Runtime[GraphRuntimeContext]) -
 	"""通过 config.yaml 的权限控制摘除工具"""
 	
 	# 获取 thread_id
-	thread_id	= get_config()["configurable"]["thread_id"]
+	thread_id	= get_thread_id()
 	
 	# 获取配置并构建权限映射表
 	config	= store_recall(PLUGIN_CONFIG)

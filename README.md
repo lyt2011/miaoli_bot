@@ -182,7 +182,7 @@ miaoli_bot/
 
 主包只保留图管线本体、checkpointer 适配层、`HandlerRegistry` / `ToolRegistry` / `ChannelRegistry` 三个注册器、`core.Loader` 子插件加载框架，业务能力由子插件提供。以下 15 个内置子插件位于本仓库的 `plugins/` 目录，`metadata.toml` 与配置模板 `config.example.yaml` 随仓库提交（`base_compact` / `base_llm` / `base_nodes` / `human_injector` / `prompt_builder` / `pending_tool_fixer` 不读配置，故无模板）；各部署环境的真实 `config.yaml` 一律 gitignore（含根目录），部署时从模板复制一份再改。
 
-> QQ 侧不在本目录 —— `miaoli_qq_channel` 是与 `miaoli_bot` **同级**的独立仓库（`plugins/miaoli_qq_channel/`），自己带四个子插件：`account_injector`（`inject_account` 挂 `on_agent_start`，把账号信息写进 `prompts` 的 `account-info` 段）、`meme_ops`（表情包归档 / 发送 / 按 hash 删除）、`persona_ops`（按场景给模型一条可选的拟人表达提示）与 `qq_platform_tools`（6 个 QQ 平台工具：发消息 / 下载文件 / 查消息 / 撤回消息 / 戳一戳 / 语音转写）。主包不认识 QQ，只通过 `BaseChannel` 与它对接。
+> QQ 侧不在本目录 —— `miaoli_qq_channel` 是与 `miaoli_bot` **同级**的独立仓库（`plugins/miaoli_qq_channel/`），自己带五个子插件：`account_injector`（`inject_account` 挂 `on_agent_start`，把账号信息写进 `prompts` 的 `account-info` 段）、`meme_ops`（表情包归档 / 发送 / 按 hash 删除）、`persona_ops`（按场景给模型一条可选的拟人表达提示）、`poke_ops`（隔一阵给模型一条可选的戳一戳提示）与 `qq_platform_tools`（6 个 QQ 平台工具：发消息 / 下载文件 / 查消息 / 撤回消息 / 戳一戳 / 语音转写）。主包不认识 QQ，只通过 `BaseChannel` 与它对接。
 
 | 子插件 | 提供 |
 |---|---|
@@ -293,7 +293,7 @@ cd <插件父目录>          # plugins/
 
 - 主包只剩几件事：图管线本体（`core/graph_pipeline/`）、checkpointer 适配层、`HandlerRegistry` / `ToolRegistry` / `ChannelRegistry` 三个注册器（后两者分别用 `ToolSurface` / `ChannelSurface` 给出每轮只读快照）、`core.Loader` 子插件加载框架；模型调用的重试入口在 `base_llm` 子插件（判据 `is_retriable` 暂为恒 `False` 的桩）。部署只需整目录同步，没有额外的本地包要装
 - 业务全部由 **15 个**子插件提供（见[内置子插件](#内置子插件)）。每个子插件自带 `README.md`，读配置的还带入库的 `config.example.yaml`，真实 `config.yaml` 一律 gitignore，部署时从模板复制
-- QQ 侧由**平级插件** `miaoli_qq_channel`（独立仓库）提供：事件入口、消息段解析、四个子插件（`account_injector` / `meme_ops` / `persona_ops` / `qq_platform_tools`）都在那边；主包只认 `BaseChannel` / `BaseChannelMessage`
+- QQ 侧由**平级插件** `miaoli_qq_channel`（独立仓库）提供：事件入口、消息段解析、五个子插件（`account_injector` / `meme_ops` / `persona_ops` / `poke_ops` / `qq_platform_tools`）都在那边；主包只认 `BaseChannel` / `BaseChannelMessage`
 - 链路形态是「事件唤醒 + 定时兜底 + 按会话跑图」：`tick` 任务被 `api.please_run_graph()` 提前唤醒、或每 `tick.interval`（默认 60 秒）兜底醒一次；每个渠道一次 `drain()` 交回全部会话各一条消息，**随后串行逐条跑图**（锁仍按 `thread_id` 分），跑完由 `channel.reply(message.platform, message.thread_id, state["output"])` 回给该会话。上下文压缩、工具权限、MCP 接入、联网搜索、表情包、意图识别都已接入，各自能独立开关（`enable`）
 - LLM 客户端可在 `openai` / `deepseek` / `anthropic` 之间切换（`llm.providers[].client`），统一由 `base_llm.api.build_client()` 构建；`Provider` 只描述「连哪儿、用哪家的实现」，客户端实例由 `build_client` 节点每轮现建
 - 消息进入图时带 `state["input"]`（`message.to_content()` 的原样返回）与 `state["platform"]` —— `to_content()` 是模型输入的**唯一**合同（字符串或 OpenAI 风格内容块列表）；`HumanMessage` 由图内的 `input_to_messages` 节点造（`platform` 挂进 `additional_kwargs`，不进正文），回复由图内的 `messages_to_output` 节点搬进 `state["output"]`，两者都由 `UntrackedValue` 通道承载、不落 checkpoint。日志要用的纯文本由基类的 `__str__` 给（`<类名 平台:会话>`），**不调 `to_content()`** —— 多模态之后那是 base64

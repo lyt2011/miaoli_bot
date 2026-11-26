@@ -9,7 +9,7 @@
 | 节点 | 事件 | 优先级 | 写哪儿 |
 |---|---|---|---|
 | `helper_inject` | `ON_AGENT_START` | `NORMAL` | `prompts` 的 `time-inject-helper` 段 |
-| `time_inject` | `ON_BEFORE_REQUEST` | `MEDIUM` | `messages` 末尾一条 `HumanMessage` |
+| `time_inject` | `ON_AGENT_START` | `MEDIUM` | `messages` 末尾一条 `HumanMessage` |
 
 ## 为什么分成两个通道
 
@@ -20,7 +20,7 @@
 - **时间值**每秒都在变，绝不能进 `prompts` —— 每轮都会撞碎前缀缓存。它走 `messages` 尾部追加，前缀不动，只有新增的那 78 个字符是未命中的。
 - **说明文本**是常量，进 `prompts` 后 `SystemMessage` 每轮逐字符相同，缓存照常命中，边际成本接近 0。
 
-同理，`time_inject` 的优先级 `MEDIUM`(10) 是刻意的：`prompt_builder` 的 `build_prompt` 是 `NORMAL`(0)，本插件要排在它之前，时间块才会落在本轮系统提示词之后、而不是被后续的 `Overwrite` 顺序绕过去。`helper_inject` 挂在 `ON_AGENT_START` 上，每轮跑图只执行一次，而 `ON_TURN_START` 会随工具循环反复进入。
+两个节点都挂在 `ON_AGENT_START` 上，每轮跑图只执行一次，而 `ON_TURN_START` 会随工具循环反复进入。`time_inject` 早先挂在 `ON_BEFORE_REQUEST`，结果每 60 秒就往对话里追加一条新的 `HumanMessage`，模型把它当成「又来了一条消息」继续接话，工具循环被不断续命（一轮跑图能拖好几分钟、发十几条气泡）。挪到 `ON_AGENT_START` 后时间快照只在开跑时注入一次，循环里不再有新消息。
 
 ## 注入内容
 
@@ -73,6 +73,6 @@ time-inject 注入时刻快照，不会刷新，以最后一条为准
 
 ## 已知短板
 
-- **时间块会在历史里累积**：每次注入都是一条独立 `HumanMessage`，永久留在 checkpoint 里。`interval: 60` 下一个活跃会话每小时最多堆 60 条、约 4,680 字符，且旧块的时间戳与新块互相矛盾（说明段只能缓解，不能消除）。调大 `interval` 是最直接的抑制手段。
+- **时间块会在历史里累积**：每次注入都是一条独立 `HumanMessage`，永久留在 checkpoint 里，现在一轮跑图只注入一条（不再随工具循环反复追加），但活跃会话仍会按跑图次数累积，旧块的时间戳与新块互相矛盾（说明段只能缓解，不能消除）。调大 `interval` 仍可减少注入次数。
 - **精度上界就是 `interval`**：间隔期内的请求拿到的是旧快照，"现在几点"最坏会差 `interval` 秒。
 - **每会话计时、非全局**：多个群同时活跃时，注入总量是各会话之和，没有全局节流。
